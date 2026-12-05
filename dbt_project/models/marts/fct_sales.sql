@@ -1,14 +1,37 @@
-{{ config(post_hook=[
-    "{{ create_index(this, 'ix_fct_sales_date', ['order_date_key']) }}",
-    "{{ create_index(this, 'ix_fct_sales_customer', ['customer_key']) }}",
-    "{{ create_index(this, 'ix_fct_sales_product', ['product_key']) }}",
-    "{{ create_index(this, 'ix_fct_sales_seller', ['seller_key']) }}",
-    "{{ create_index(this, 'ix_fct_sales_status_date', ['order_status', 'order_date_key']) }}"
-]) }}
+{{ config(
+    materialized='incremental',
+    unique_key='sales_key',
+    post_hook=[
+        "{{ create_index(this, 'ix_fct_sales_date', ['order_date_key']) }}",
+        "{{ create_index(this, 'ix_fct_sales_customer', ['customer_key']) }}",
+        "{{ create_index(this, 'ix_fct_sales_product', ['product_key']) }}",
+        "{{ create_index(this, 'ix_fct_sales_seller', ['seller_key']) }}",
+        "{{ create_index(this, 'ix_fct_sales_status_date', ['order_status', 'order_date_key']) }}"
+    ]
+) }}
 
-with order_dates as (
+with joined as (
+    select
+        i.order_id,
+        i.order_item_id,
+        i.product_id,
+        i.seller_id,
+        i.price,
+        i.freight_value,
+        o.purchase_date,
+        o.order_status,
+        c.customer_unique_id,
+        (
+            select max(v)
+            from (values (i.loaded_at), (o.loaded_at), (c.loaded_at)) as t(v)
+        ) as source_loaded_at
+    from {{ ref('stg_order_items') }} i
+    join {{ ref('stg_orders') }} o on o.order_id = i.order_id
+    left join {{ ref('stg_customers') }} c on c.customer_id = o.customer_id
+),
+order_dates as (
     select distinct purchase_date
-    from {{ ref('stg_orders') }}
+    from joined
     where purchase_date is not null
 ),
 date_fx as (
@@ -25,24 +48,31 @@ date_fx as (
     ) fx
 )
 select
-    concat(i.order_id, '-', i.order_item_id) as sales_key,
-    i.order_id,
-    i.order_item_id,
-    c.customer_unique_id as customer_key,
-    i.product_id as product_key,
-    i.seller_id as seller_key,
-    convert(int, convert(char(8), o.purchase_date, 112)) as order_date_key,
-    o.order_status,
-    i.price as price_brl,
-    i.freight_value as freight_brl,
-    i.price + i.freight_value as total_brl,
+    concat(j.order_id, '-', j.order_item_id) as sales_key,
+    j.order_id,
+    j.order_item_id,
+    j.customer_unique_id as customer_key,
+    j.product_id as product_key,
+    j.seller_id as seller_key,
+    convert(int, convert(char(8), j.purchase_date, 112)) as order_date_key,
+    j.order_status,
+    j.price as price_brl,
+    j.freight_value as freight_brl,
+    j.price + j.freight_value as total_brl,
     fx.brl_to_usd as fx_rate,
     fx.rate_date as fx_rate_date,
-    datediff(day, fx.rate_date, o.purchase_date) as fx_gap_days,
-    round(i.price * fx.brl_to_usd, 2) as price_usd,
-    round(i.freight_value * fx.brl_to_usd, 2) as freight_usd,
-    round((i.price + i.freight_value) * fx.brl_to_usd, 2) as total_usd
-from {{ ref('stg_order_items') }} i
-join {{ ref('stg_orders') }} o on o.order_id = i.order_id
-left join {{ ref('stg_customers') }} c on c.customer_id = o.customer_id
-left join date_fx fx on fx.purchase_date = o.purchase_date
+    datediff(day, fx.rate_date, j.purchase_date) as fx_gap_days,
+    round(j.price * fx.brl_to_usd, 2) as price_usd,
+    round(j.freight_value * fx.brl_to_usd, 2) as freight_usd,
+    round((j.price + j.freight_value) * fx.brl_to_usd, 2) as total_usd,
+    j.source_loaded_at
+from joined j
+left join date_fx fx on fx.purchase_date = j.purchase_date
+{% if is_incremental() %}
+where j.source_loaded_at > (
+        select coalesce(max(source_loaded_at), cast('1900-01-01' as datetime2)) from {{ this }}
+    )
+    or concat(j.order_id, '-', j.order_item_id) in (
+        select sales_key from {{ this }} where fx_rate is null
+    )
+{% endif %}

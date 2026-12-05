@@ -123,12 +123,103 @@ def build_connection_string():
     return "mssql+pyodbc:///?odbc_connect=" + quote_plus(";".join(parts))
 
 
-def main():
+from sqlalchemy import inspect, text
+
+KEYS = {
+    "olist_orders": ["order_id"],
+    "olist_customers": ["customer_id"],
+    "olist_products": ["product_id"],
+    "olist_order_items": ["order_id", "order_item_id"],
+    "olist_sellers": ["seller_id"],
+    "olist_category_translation": ["product_category_name"],
+    "exchange_rates": ["date"],
+}
+LOADED_AT = "_loaded_at"
+
+
+def fingerprint(df, columns):
+    if not columns:
+        return pd.Series("", index=df.index)
+    if df.empty:
+        return pd.Series(dtype=str)
+    values = df[columns].astype(object).where(df[columns].notna(), "")
+    return values.astype(str).apply("|".join, axis=1)
+
+
+def latest_rate_date(connection_string):
+    engine = create_engine(connection_string)
+    try:
+        if "exchange_rates" not in inspect(engine).get_table_names(schema="dbo"):
+            return None
+        with engine.connect() as connection:
+            latest = connection.execute(text("SELECT MAX([date]) FROM dbo.exchange_rates")).scalar()
+        return None if latest is None else pd.Timestamp(latest).strftime("%Y-%m-%d")
+    finally:
+        engine.dispose()
+
+
+def load_incremental(df_dict, db_connection_string, full_refresh=False):
+    engine = create_engine(db_connection_string, fast_executemany=True)
+    existing = set(inspect(engine).get_table_names(schema="dbo"))
+    loaded_at = pd.Timestamp.now(tz="UTC").tz_localize(None).floor("s")
+    with engine.begin() as connection:
+        for table_name, df in df_dict.items():
+            keys = KEYS[table_name]
+            current = None
+            if table_name in existing and not full_refresh:
+                current = pd.read_sql(text(f"SELECT * FROM dbo.[{table_name}]"), connection)
+                if set(current.columns) != set(df.columns) | {LOADED_AT}:
+                    print(f"{table_name}: columns changed, running a full load")
+                    current = None
+            if current is None:
+                df.assign(**{LOADED_AT: loaded_at}).to_sql(
+                    table_name, connection, schema="dbo", if_exists="replace", index=False, chunksize=1000
+                )
+                print(f"{table_name}: {len(df)} rows loaded (full load)")
+                continue
+
+            df = df.drop_duplicates(subset=keys, keep="last").reset_index(drop=True)
+            for key in keys:
+                if pd.api.types.is_datetime64_any_dtype(df[key]):
+                    df[key] = df[key].astype("datetime64[ns]")
+                    current[key] = pd.to_datetime(current[key]).astype("datetime64[ns]")
+            value_columns = [column for column in df.columns if column not in keys]
+            known = current.drop_duplicates(subset=keys, keep="last")
+            known = known.assign(_fp=fingerprint(known, value_columns))[keys + ["_fp"]]
+            merged = df.assign(_fp=fingerprint(df, value_columns)).merge(
+                known, on=keys, how="left", suffixes=("", "_db")
+            )
+            is_new = merged["_fp_db"].isna().to_numpy()
+            is_changed = (merged["_fp_db"].notna() & (merged["_fp"] != merged["_fp_db"])).to_numpy()
+            delta = df.loc[is_new | is_changed].assign(**{LOADED_AT: loaded_at})
+
+            if is_changed.any():
+                stage = f"_delta_{table_name}"
+                df.loc[is_changed, keys].to_sql(stage, connection, schema="dbo", if_exists="replace", index=False)
+                condition = " AND ".join(f"t.[{key}] = d.[{key}]" for key in keys)
+                connection.execute(text(f"DELETE t FROM dbo.[{table_name}] t JOIN dbo.[{stage}] d ON {condition}"))
+                connection.execute(text(f"DROP TABLE dbo.[{stage}]"))
+            if len(delta):
+                delta.to_sql(table_name, connection, schema="dbo", if_exists="append", index=False, chunksize=1000)
+            print(
+                f"{table_name}: {int(is_new.sum())} new, {int(is_changed.sum())} updated, "
+                f"{len(df) - len(delta)} unchanged"
+            )
+    engine.dispose()
+
+
+def main(full_refresh=False):
+    connection_string = build_connection_string()
     data = extract_csv_files()
-    data["exchange_rates"] = fetch_exchange_rates()
+    start_date = None if full_refresh else latest_rate_date(connection_string)
+    data["exchange_rates"] = fetch_exchange_rates(start_date=start_date or "2016-01-01")
     cleaned = clean_extracted_data(data)
-    load_to_sqlserver(cleaned, build_connection_string())
+    load_incremental(cleaned, connection_string, full_refresh)
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--full-refresh", action="store_true")
+    main(parser.parse_args().full_refresh)
