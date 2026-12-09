@@ -10,10 +10,11 @@ from plotly.subplots import make_subplots
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+PIPELINE_ROOT = ROOT / "airflow" / "include"
 SNAPSHOTS = HERE / "snapshots"
 TEST_RESULT_PATHS = [
     SNAPSHOTS / "dbt_test_results.json",
-    ROOT / "dbt_project" / "target" / "run_results.json",
+    PIPELINE_ROOT / "dbt_project" / "target" / "run_results.json",
 ]
 PENDING = "[PENDING ACTUAL DATA - DO NOT USE IN DEFENSE]"
 
@@ -85,7 +86,7 @@ def read_snapshot(name):
 
 @st.cache_data(show_spinner=False, ttl=300)
 def read_live(name):
-    sys.path.insert(0, str(ROOT))
+    sys.path.insert(0, str(PIPELINE_ROOT))
     from sqlalchemy import create_engine, text
 
     from dashboard.export_data import QUERIES
