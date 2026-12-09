@@ -17,3 +17,6 @@ models:
     reports:
       +materialized: view
       +schema: reports
+
+flags:
+  dbt_sqlserver_enable_safe_type_expansion: true

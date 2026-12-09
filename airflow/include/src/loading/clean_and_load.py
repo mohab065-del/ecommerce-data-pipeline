@@ -4,6 +4,7 @@ from urllib.parse import quote_plus
 import pandas as pd
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
+from sqlalchemy.dialects import mssql
 
 from src.extraction.currency_extractor import fetch_exchange_rates
 from src.extraction.olist_extractor import extract_csv_files
@@ -32,7 +33,7 @@ def clean_extracted_data(df_dict):
         df = df_dict[source_name].copy()
 
         # Remove extra spaces from text columns
-        for column in df.select_dtypes(include=["object"]).columns:
+        for column in df.select_dtypes(include=["object", "string"]).columns:
             df[column] = df[column].apply(
                 lambda value: value.strip() if isinstance(value, str) else value
             )
@@ -135,6 +136,113 @@ KEYS = {
     "exchange_rates": ["date"],
 }
 LOADED_AT = "_loaded_at"
+RAW_INDEXES = {
+    "olist_orders": [
+        ("ix_olist_orders_order_id", "order_id"),
+    ],
+    "olist_order_items": [
+        ("ix_olist_order_items_order_item", "order_id, order_item_id"),
+        ("ix_olist_order_items_product", "product_id"),
+        ("ix_olist_order_items_seller", "seller_id"),
+    ],
+    "olist_customers": [
+        ("ix_olist_customers_customer_id", "customer_id"),
+    ],
+    "olist_products": [
+        ("ix_olist_products_product_id", "product_id"),
+    ],
+    "olist_sellers": [
+        ("ix_olist_sellers_seller_id", "seller_id"),
+    ],
+    "exchange_rates": [
+        ("ix_exchange_rates_date", "[date]"),
+    ],
+}
+
+
+def sql_table_dtypes(table_name, df):
+    """Map pandas columns to bounded SQL Server types that support joins and indexes."""
+    dtypes = {}
+    key_lengths = {
+        "order_id": 32,
+        "customer_id": 32,
+        "customer_unique_id": 32,
+        "product_id": 32,
+        "seller_id": 32,
+        "product_category_name": 64,
+        "product_category_name_english": 64,
+    }
+
+    for column in df.columns:
+        if column == LOADED_AT:
+            dtypes[column] = mssql.DATETIME2()
+        elif pd.api.types.is_datetime64_any_dtype(df[column]):
+            dtypes[column] = mssql.DATETIME2()
+        elif pd.api.types.is_integer_dtype(df[column]):
+            dtypes[column] = mssql.BIGINT()
+        elif pd.api.types.is_float_dtype(df[column]):
+            dtypes[column] = mssql.FLOAT()
+        elif pd.api.types.is_string_dtype(df[column]) or pd.api.types.is_object_dtype(df[column]):
+            if column in key_lengths:
+                length = key_lengths[column]
+            else:
+                max_length = int(df[column].dropna().astype(str).str.len().max() or 0)
+                length = max(255, max_length)
+                length = min(length, 4000)
+            dtypes[column] = mssql.VARCHAR(length)
+
+    return dtypes
+
+
+def ensure_raw_indexes(connection, table_name):
+    key_lengths = {
+        "order_id": 32,
+        "customer_id": 32,
+        "product_id": 32,
+        "order_item_id": 16,
+        "seller_id": 32,
+        "product_category_name": 64,
+        "date": 16,
+    }
+
+    for key in KEYS[table_name]:
+        column = connection.execute(text(f"""
+            SELECT c.name, t.name AS type_name, c.max_length, c.is_nullable
+            FROM sys.columns c
+            JOIN sys.types t ON c.user_type_id = t.user_type_id
+            WHERE c.object_id = OBJECT_ID(N'dbo.[{table_name}]')
+              AND c.name = :column_name
+        """), {"column_name": key}).mappings().first()
+
+        if column and column["type_name"] in {"text", "ntext", "varchar", "nvarchar"}:
+            length = key_lengths.get(key, 255)
+            is_unbounded = column["max_length"] == -1
+            is_too_long = (
+                column["type_name"] in {"ntext", "text"}
+                or is_unbounded
+                or (
+                    column["type_name"] in {"nvarchar", "nchar"}
+                    and column["max_length"] > length * 2
+                )
+            )
+            if is_too_long:
+                nullability = "NULL" if column["is_nullable"] else "NOT NULL"
+                connection.execute(text(
+                    f"ALTER TABLE dbo.[{table_name}] "
+                    f"ALTER COLUMN [{key}] VARCHAR({length}) {nullability}"
+                ))
+
+    for index_name, columns in RAW_INDEXES.get(table_name, []):
+        connection.execute(text(f"""
+            IF NOT EXISTS (
+                SELECT 1
+                FROM sys.indexes
+                WHERE name = '{index_name}'
+                  AND object_id = OBJECT_ID(N'dbo.[{table_name}]')
+            )
+            CREATE INDEX [{index_name}]
+            ON dbo.[{table_name}] ({columns})
+        """))
 
 
 def fingerprint(df, columns):
@@ -172,9 +280,17 @@ def load_incremental(df_dict, db_connection_string, full_refresh=False):
                     print(f"{table_name}: columns changed, running a full load")
                     current = None
             if current is None:
-                df.assign(**{LOADED_AT: loaded_at}).to_sql(
-                    table_name, connection, schema="dbo", if_exists="replace", index=False, chunksize=1000
+                full_df = df.assign(**{LOADED_AT: loaded_at})
+                full_df.to_sql(
+                    table_name,
+                    connection,
+                    schema="dbo",
+                    if_exists="replace",
+                    index=False,
+                    chunksize=1000,
+                    dtype=sql_table_dtypes(table_name, full_df),
                 )
+                ensure_raw_indexes(connection, table_name)
                 print(f"{table_name}: {len(df)} rows loaded (full load)")
                 continue
 
@@ -195,12 +311,29 @@ def load_incremental(df_dict, db_connection_string, full_refresh=False):
 
             if is_changed.any():
                 stage = f"_delta_{table_name}"
-                df.loc[is_changed, keys].to_sql(stage, connection, schema="dbo", if_exists="replace", index=False)
+                key_df = df.loc[is_changed, keys]
+                key_df.to_sql(
+                    stage,
+                    connection,
+                    schema="dbo",
+                    if_exists="replace",
+                    index=False,
+                    dtype=sql_table_dtypes(table_name, key_df),
+                )
                 condition = " AND ".join(f"t.[{key}] = d.[{key}]" for key in keys)
                 connection.execute(text(f"DELETE t FROM dbo.[{table_name}] t JOIN dbo.[{stage}] d ON {condition}"))
                 connection.execute(text(f"DROP TABLE dbo.[{stage}]"))
             if len(delta):
-                delta.to_sql(table_name, connection, schema="dbo", if_exists="append", index=False, chunksize=1000)
+                delta.to_sql(
+                    table_name,
+                    connection,
+                    schema="dbo",
+                    if_exists="append",
+                    index=False,
+                    chunksize=1000,
+                    dtype=sql_table_dtypes(table_name, delta),
+                )
+            ensure_raw_indexes(connection, table_name)
             print(
                 f"{table_name}: {int(is_new.sum())} new, {int(is_changed.sum())} updated, "
                 f"{len(df) - len(delta)} unchanged"
