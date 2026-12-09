@@ -10,7 +10,19 @@
     ]
 ) }}
 
-with joined as (
+with
+{% if is_incremental() %}
+watermark as (
+    select coalesce(max(source_loaded_at), cast('1900-01-01' as datetime2)) as value
+    from {{ this }}
+),
+unresolved_fx as (
+    select distinct sales_key
+    from {{ this }}
+    where fx_rate is null
+),
+{% endif %}
+joined as (
     select
         i.order_id,
         i.order_item_id,
@@ -28,6 +40,14 @@ with joined as (
     from {{ ref('stg_order_items') }} i
     join {{ ref('stg_orders') }} o on o.order_id = i.order_id
     left join {{ ref('stg_customers') }} c on c.customer_id = o.customer_id
+    {% if is_incremental() %}
+    cross join watermark w
+    left join unresolved_fx u on u.sales_key = concat(i.order_id, '-', i.order_item_id)
+    where i.loaded_at > w.value
+        or o.loaded_at > w.value
+        or c.loaded_at > w.value
+        or u.sales_key is not null
+    {% endif %}
 ),
 order_dates as (
     select distinct purchase_date
@@ -68,11 +88,3 @@ select
     j.source_loaded_at
 from joined j
 left join date_fx fx on fx.purchase_date = j.purchase_date
-{% if is_incremental() %}
-where j.source_loaded_at > (
-        select coalesce(max(source_loaded_at), cast('1900-01-01' as datetime2)) from {{ this }}
-    )
-    or concat(j.order_id, '-', j.order_item_id) in (
-        select sales_key from {{ this }} where fx_rate is null
-    )
-{% endif %}
