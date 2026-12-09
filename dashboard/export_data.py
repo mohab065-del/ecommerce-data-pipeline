@@ -1,7 +1,11 @@
+import sys
 from pathlib import Path
 
 import pandas as pd
 from sqlalchemy import create_engine, text
+
+PIPELINE_ROOT = Path(__file__).resolve().parents[1] / "airflow" / "include"
+sys.path.insert(0, str(PIPELINE_ROOT))
 
 from src.loading.clean_and_load import build_connection_string
 
