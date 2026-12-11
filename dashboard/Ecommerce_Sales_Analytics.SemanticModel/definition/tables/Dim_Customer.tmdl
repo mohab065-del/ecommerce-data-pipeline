@@ -1,0 +1,103 @@
+table Dim_Customer
+	lineageTag: 5193c2e1-6a7e-4eac-a185-a4f652dce483
+
+	column 'Customer ID'
+		dataType: string
+		lineageTag: 5f5da7a4-45b5-4af1-89a3-c5b3085d9c05
+		summarizeBy: none
+		sourceColumn: Customer ID
+
+	column 'Zip Prefix'
+		dataType: string
+		lineageTag: daad2456-a18a-4842-9efc-9986882cfc70
+		dataCategory: PostalCode
+		summarizeBy: none
+		sourceColumn: Zip Prefix
+
+	column 'Customer City'
+		dataType: string
+		lineageTag: 50cf05a9-51ca-45f8-bb70-9d9d78c653e4
+		dataCategory: City
+		summarizeBy: none
+		sourceColumn: Customer City
+
+	column 'Customer State'
+		dataType: string
+		lineageTag: d31ac3a2-aa3a-4f97-8147-1e937343ca96
+		dataCategory: StateOrProvince
+		summarizeBy: none
+		sourceColumn: Customer State
+
+	column 'First Order Date'
+		dataType: dateTime
+		formatString: dd-mmm-yyyy
+		lineageTag: c018d135-67e4-44f4-9a1b-1a7097de7eaa
+		summarizeBy: none
+		sourceColumn: First Order Date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column 'Last Order Date'
+		dataType: dateTime
+		formatString: dd-mmm-yyyy
+		lineageTag: 1d8e4552-7cc2-4057-bdde-78100721415c
+		summarizeBy: none
+		sourceColumn: Last Order Date
+
+		variation Variation
+			isDefault
+			relationship: d1783887-0619-4195-83b7-e552b3e0bb60
+			defaultHierarchy: LocalDateTable_d29c3a79-38d1-4bc1-a505-bb4d957388a0.'Date Hierarchy'
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column 'Lifetime Orders'
+		dataType: int64
+		formatString: 0
+		lineageTag: 17b34ed4-0f28-4309-8bc9-2f270abcfefb
+		summarizeBy: sum
+		sourceColumn: Lifetime Orders
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Customer Region'
+		dataType: string
+		lineageTag: ead2f149-2383-4854-b5e3-6b7a6602f602
+		summarizeBy: none
+		sourceColumn: Customer Region
+
+	column 'Customer Segment'
+		dataType: string
+		lineageTag: 15cd4683-2b9b-443e-ad2d-14cba0644626
+		summarizeBy: none
+		sourceColumn: Customer Segment
+
+	hierarchy 'Customer Geography'
+		lineageTag: 651b82e9-e384-42c0-9621-9074802cf9ac
+
+		level Region
+			lineageTag: db83943e-747a-41f0-9c4a-874b2c4c883d
+			column: 'Customer Region'
+
+		level State
+			lineageTag: c8640e08-59ad-4231-84df-a548c99330e2
+			column: 'Customer State'
+
+		level City
+			lineageTag: 48725a68-9e53-4d4f-96e1-f71abe796c78
+			column: 'Customer City'
+
+	partition Dim_Customer = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(DataFolder & "\cusrtomer.csv"), [Delimiter=",", Columns=7, Encoding=65001, QuoteStyle=QuoteStyle.Csv]),
+				    Named = Table.RenameColumns(Source, {{"Column1","Customer ID"},{"Column2","Zip Prefix"},{"Column3","Customer City"},{"Column4","Customer State"},{"Column5","First Order Date"},{"Column6","Last Order Date"},{"Column7","Lifetime Orders"}}),
+				    Cleaned = Table.TransformColumns(Named, {{"Zip Prefix", each Text.PadStart(_, 5, "0"), type text}, {"Customer City", each Text.Proper(_), type text}, {"Customer State", each Text.Upper(_), type text}, {"First Order Date", each Date.FromText(Text.Start(_, 10), [Format="yyyy-MM-dd", Culture="en-US"]), type date}, {"Last Order Date", each Date.FromText(Text.Start(_, 10), [Format="yyyy-MM-dd", Culture="en-US"]), type date}}),
+				    TypedOrders = Table.TransformColumnTypes(Cleaned, {{"Lifetime Orders", Int64.Type}}, "en-US"),
+				    AddRegion = Table.AddColumn(TypedOrders, "Customer Region", each if List.Contains({"AC","AP","AM","PA","RO","RR","TO"}, [Customer State]) then "North" else if List.Contains({"AL","BA","CE","MA","PB","PE","PI","RN","SE"}, [Customer State]) then "Northeast" else if List.Contains({"DF","GO","MT","MS"}, [Customer State]) then "Central-West" else if List.Contains({"ES","MG","RJ","SP"}, [Customer State]) then "Southeast" else if List.Contains({"PR","RS","SC"}, [Customer State]) then "South" else "Unknown", type text),
+				    AddSegment = Table.AddColumn(AddRegion, "Customer Segment", each if [Lifetime Orders] > 1 then "Repeat" else "One-time", type text),
+				    Final = Table.SelectColumns(AddSegment, {"Customer ID","Zip Prefix","Customer City","Customer State","First Order Date","Last Order Date","Lifetime Orders","Customer Region","Customer Segment"})
+				in
+				    Final
+

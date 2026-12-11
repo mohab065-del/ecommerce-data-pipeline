@@ -1,0 +1,255 @@
+table _Measures
+	lineageTag: 28bbc38c-9c3e-461d-8989-d5321e35f93f
+
+	/// Gross merchandise value (item price + freight) of valid sales. Cancelled and unavailable orders are excluded.
+	measure 'Total Revenue' = CALCULATE(SUM(Fact_Sales[Total Value]), Fact_Sales[Is Valid Sale] = 1)
+		formatString: #,0
+		displayFolder: 1 Core KPIs
+		lineageTag: 595d0af2-3cdb-454a-ab8e-f358be07801c
+
+	/// Item price only, without freight, valid sales.
+	measure 'Product Sales' = CALCULATE(SUM(Fact_Sales[Price]), Fact_Sales[Is Valid Sale] = 1)
+		formatString: #,0
+		displayFolder: 1 Core KPIs
+		lineageTag: 3e797561-7cdc-4a29-b632-16b75fbb30b3
+
+	/// Freight charged on valid sales.
+	measure 'Freight Revenue' = CALCULATE(SUM(Fact_Sales[Freight]), Fact_Sales[Is Valid Sale] = 1)
+		formatString: #,0
+		displayFolder: 1 Core KPIs
+		lineageTag: faffce47-569a-4535-87c9-5b636061206d
+
+	/// Profit amount from the fact table (price profit + freight profit), valid sales.
+	measure 'Total Profit' = CALCULATE(SUM(Fact_Sales[Profit]), Fact_Sales[Is Valid Sale] = 1)
+		formatString: #,0
+		displayFolder: 1 Core KPIs
+		lineageTag: f0177ad2-9d5d-493b-b4c7-5e28058bd86d
+
+	/// Total Profit / Total Revenue.
+	measure 'Profit Margin %' = DIVIDE([Total Profit], [Total Revenue])
+		formatString: 0.0%
+		displayFolder: 1 Core KPIs
+		lineageTag: ca0dac2f-a500-4623-8dc3-01cf66ad4c24
+
+	/// Distinct valid orders.
+	measure Orders = CALCULATE(DISTINCTCOUNT(Fact_Sales[Order ID]), Fact_Sales[Is Valid Sale] = 1)
+		formatString: #,0
+		displayFolder: 1 Core KPIs
+		lineageTag: 86b03f40-4be7-4402-9990-ee15c0688212
+
+	/// Order lines (items) in valid orders.
+	measure 'Items Sold' = CALCULATE(COUNTROWS(Fact_Sales), Fact_Sales[Is Valid Sale] = 1)
+		formatString: #,0
+		displayFolder: 1 Core KPIs
+		lineageTag: 46e7e2a0-c834-4818-aa4d-53d61b3b35cc
+
+	/// Total Revenue / Orders (AOV).
+	measure 'Avg Order Value' = DIVIDE([Total Revenue], [Orders])
+		formatString: #,0.00
+		displayFolder: 1 Core KPIs
+		lineageTag: 1282d187-8feb-4095-9f4a-edab09593081
+
+	/// Items Sold / Orders.
+	measure 'Avg Items per Order' = DIVIDE([Items Sold], [Orders])
+		formatString: 0.00
+		displayFolder: 1 Core KPIs
+		lineageTag: ef1be03a-f46c-48c4-9d5d-89cb8fd152a6
+
+	/// Product Sales / Items Sold.
+	measure 'Avg Item Price' = DIVIDE([Product Sales], [Items Sold])
+		formatString: #,0.00
+		displayFolder: 1 Core KPIs
+		lineageTag: 80ca0e77-1c44-4853-a89e-17ef4c994951
+
+	/// Freight Revenue / Total Revenue.
+	measure 'Freight % of Revenue' = DIVIDE([Freight Revenue], [Total Revenue])
+		formatString: 0.0%
+		displayFolder: 1 Core KPIs
+		lineageTag: 84bc238f-9948-4961-87c1-1050b678c15e
+
+	/// Distinct products with at least one valid sale.
+	measure 'Active Products' = CALCULATE(DISTINCTCOUNT(Fact_Sales[Product ID]), Fact_Sales[Is Valid Sale] = 1)
+		formatString: #,0
+		displayFolder: 1 Core KPIs
+		lineageTag: 94a689ec-bc2e-4490-a698-5ed8a4f6147c
+
+	/// Last order date in the current selection.
+	measure 'Data Through' = MAX(Fact_Sales[Order Date])
+		formatString: dd-mmm-yyyy
+		displayFolder: 1 Core KPIs
+		lineageTag: 15ddcf20-3473-46cd-a746-62ef848aa035
+
+	/// Total Revenue for the same period one year earlier.
+	measure 'Revenue PY' = CALCULATE([Total Revenue], DATEADD(Dim_Date[Date], -1, YEAR))
+		formatString: #,0
+		displayFolder: 2 Time Intelligence
+		lineageTag: 00451d4e-4b9e-42e9-89fa-c80707bf0c3e
+
+	/// Year-over-year growth of Total Revenue.
+	measure 'Revenue YoY %' = VAR py = [Revenue PY] RETURN IF(NOT ISBLANK(py), DIVIDE([Total Revenue] - py, py))
+		formatString: +0.0%;-0.0%;0.0%
+		displayFolder: 2 Time Intelligence
+		lineageTag: 27029ad9-c77f-4ee1-a521-d203df70f684
+
+	/// Year-to-date revenue.
+	measure 'Revenue YTD' = TOTALYTD([Total Revenue], Dim_Date[Date])
+		formatString: #,0
+		displayFolder: 2 Time Intelligence
+		lineageTag: 88a7d9c5-2d0e-45ae-9023-142b71c7b821
+
+	/// Total Revenue for the previous month.
+	measure 'Revenue PM' = CALCULATE([Total Revenue], DATEADD(Dim_Date[Date], -1, MONTH))
+		formatString: #,0
+		displayFolder: 2 Time Intelligence
+		lineageTag: c319d9df-6f56-4701-826c-cf0bace546df
+
+	/// Month-over-month growth of Total Revenue.
+	measure 'Revenue MoM %' = VAR pm = [Revenue PM] RETURN IF(NOT ISBLANK(pm), DIVIDE([Total Revenue] - pm, pm))
+		formatString: +0.0%;-0.0%;0.0%
+		displayFolder: 2 Time Intelligence
+		lineageTag: 78f4291b-10ce-4065-b5be-4e866f0ce5b2
+
+	/// Average revenue per trading day (days without sales are ignored).
+	measure 'Avg Daily Revenue' = AVERAGEX(VALUES(Dim_Date[Date]), [Total Revenue])
+		formatString: #,0
+		displayFolder: 2 Time Intelligence
+		lineageTag: bb1dfb42-087a-4a9d-8752-12d48a4a205a
+
+	/// Share of revenue earned on Saturdays and Sundays.
+	measure 'Weekend Revenue Share' = DIVIDE(CALCULATE([Total Revenue], Dim_Date[Day Type] = "Weekend"), [Total Revenue])
+		formatString: 0.0%
+		displayFolder: 2 Time Intelligence
+		lineageTag: e78c85c3-118a-4941-b1c7-64389451932c
+
+	/// Share of the revenue in the current selection.
+	measure 'Revenue Share %' = DIVIDE([Total Revenue], CALCULATE([Total Revenue], ALLSELECTED()))
+		formatString: 0.0%
+		displayFolder: 2 Time Intelligence
+		lineageTag: d75bb272-82fe-416a-bb92-489a78a8d0d2
+
+	/// Distinct customers with at least one valid sale.
+	measure Customers = CALCULATE(DISTINCTCOUNT(Fact_Sales[Customer ID]), Fact_Sales[Is Valid Sale] = 1)
+		formatString: #,0
+		displayFolder: 3 Customers
+		lineageTag: a9a92c0c-e056-488a-a2b5-7c3f7630b54f
+
+	/// Customers whose first order falls in the selected period (uses the inactive First Order Date relationship).
+	measure 'New Customers' = CALCULATE(DISTINCTCOUNT(Dim_Customer[Customer ID]), USERELATIONSHIP(Dim_Customer[First Order Date], Dim_Date[Date]))
+		formatString: #,0
+		displayFolder: 3 Customers
+		lineageTag: c4ffcc45-89aa-46f8-a350-2e8976550286
+
+	/// Customers with more than one lifetime order.
+	measure 'Repeat Customers' = CALCULATE([Customers], Dim_Customer[Customer Segment] = "Repeat")
+		formatString: #,0
+		displayFolder: 3 Customers
+		lineageTag: d57d8ccd-e068-46b2-8d01-87ac4ea465de
+
+	/// Repeat Customers / Customers.
+	measure 'Repeat Customer %' = DIVIDE([Repeat Customers], [Customers])
+		formatString: 0.0%
+		displayFolder: 3 Customers
+		lineageTag: 7041ee43-ece3-4b3d-ab98-3d6e7efc96b6
+
+	/// Total Revenue / Customers.
+	measure 'Revenue per Customer' = DIVIDE([Total Revenue], [Customers])
+		formatString: #,0.00
+		displayFolder: 3 Customers
+		lineageTag: 9c8c703c-0dc0-4595-8f35-c25760bec137
+
+	/// Distinct sellers with at least one valid sale.
+	measure 'Active Sellers' = CALCULATE(DISTINCTCOUNT(Fact_Sales[Seller ID]), Fact_Sales[Is Valid Sale] = 1)
+		formatString: #,0
+		displayFolder: 4 Sellers
+		lineageTag: c10c8e91-1f3b-4a56-889c-275cf202b6b0
+
+	/// Total Revenue / Active Sellers.
+	measure 'Revenue per Seller' = DIVIDE([Total Revenue], [Active Sellers])
+		formatString: #,0
+		displayFolder: 4 Sellers
+		lineageTag: 76cbdccd-e0fa-4ad2-bfd9-753d3fcb1473
+
+	/// Share of revenue earned by the 10 largest sellers in the selection (concentration risk).
+	measure 'Top 10 Sellers Share' = DIVIDE(SUMX(TOPN(10, VALUES(Dim_Seller[Seller ID]), [Total Revenue]), [Total Revenue]), [Total Revenue])
+		formatString: 0.0%
+		displayFolder: 4 Sellers
+		lineageTag: df6c699e-ebd2-404b-a38d-9e11b0b7b62e
+
+	/// All orders in any status.
+	measure 'All Orders' = DISTINCTCOUNT(Fact_Sales[Order ID])
+		formatString: #,0
+		displayFolder: 5 Operations & Quality
+		lineageTag: 63a8bd07-bcd1-49e5-a3e1-84a1b5a8fd80
+
+	/// Orders with status canceled.
+	measure 'Cancelled Orders' = CALCULATE(DISTINCTCOUNT(Fact_Sales[Order ID]), Fact_Sales[Order Status] = "canceled")
+		formatString: #,0
+		displayFolder: 5 Operations & Quality
+		lineageTag: dfb81a42-44d9-42c9-9e12-c2e897b2f7af
+
+	/// Cancelled Orders / All Orders.
+	measure 'Cancellation Rate' = DIVIDE([Cancelled Orders], [All Orders])
+		formatString: 0.00%
+		displayFolder: 5 Operations & Quality
+		lineageTag: ce984f3c-b420-4a53-8df9-2f500828ad45
+
+	/// Share of orders already delivered.
+	measure 'Delivered Orders %' = DIVIDE(CALCULATE(DISTINCTCOUNT(Fact_Sales[Order ID]), Fact_Sales[Order Status] = "delivered"), [All Orders])
+		formatString: 0.0%
+		displayFolder: 5 Operations & Quality
+		lineageTag: a794fdba-e6e6-49f7-a67e-6dbf545f1b63
+
+	/// Value of cancelled and unavailable orders.
+	measure 'Lost Revenue' = CALCULATE(SUM(Fact_Sales[Total Value]), Fact_Sales[Is Valid Sale] = 0)
+		formatString: #,0
+		displayFolder: 5 Operations & Quality
+		lineageTag: c57fcbb8-5906-432b-98a3-9ca0af989288
+
+	/// Revenue only for the 10 best categories; blank otherwise, so visuals show a clean Top 10.
+	measure 'Top 10 Category Revenue' = VAR r = RANKX(ALLSELECTED(Dim_Product[Category]), [Total Revenue], , DESC, Dense) RETURN IF(r <= 10, [Total Revenue])
+		formatString: #,0
+		displayFolder: 6 Ranking helpers (Top N)
+		lineageTag: 01fb7bfb-d6c9-47d4-a667-c3c7ecb300a0
+
+	/// Revenue only for the 15 best categories.
+	measure 'Top 15 Category Revenue' = VAR r = RANKX(ALLSELECTED(Dim_Product[Category]), [Total Revenue], , DESC, Dense) RETURN IF(r <= 15, [Total Revenue])
+		formatString: #,0
+		displayFolder: 6 Ranking helpers (Top N)
+		lineageTag: 782a8782-a7ff-4f57-ae27-e1a6d2aaf7ae
+
+	/// Revenue only for the 10 best customer states.
+	measure 'Top 10 State Revenue' = VAR r = RANKX(ALLSELECTED(Dim_Customer[Customer State]), [Total Revenue], , DESC, Dense) RETURN IF(r <= 10, [Total Revenue])
+		formatString: #,0
+		displayFolder: 6 Ranking helpers (Top N)
+		lineageTag: ce30edb9-4ebb-4aac-8cf0-8bc1cc17476a
+
+	/// Revenue only for the 10 best customer cities.
+	measure 'Top 10 City Revenue' = VAR r = RANKX(ALLSELECTED(Dim_Customer[Customer City]), [Total Revenue], , DESC, Dense) RETURN IF(r <= 10, [Total Revenue])
+		formatString: #,0
+		displayFolder: 6 Ranking helpers (Top N)
+		lineageTag: 7b65d485-c5bd-4dbe-8934-beb6571b4323
+
+	/// Revenue only for the 10 best sellers.
+	measure 'Top 10 Seller Revenue' = VAR r = RANKX(ALLSELECTED(Dim_Seller[Seller Label]), [Total Revenue], , DESC, Dense) RETURN IF(r <= 10, [Total Revenue])
+		formatString: #,0
+		displayFolder: 6 Ranking helpers (Top N)
+		lineageTag: 010f4709-b382-4da3-91c8-27388835a901
+
+	/// Revenue only for the 10 best seller states.
+	measure 'Top 10 Seller State Revenue' = VAR r = RANKX(ALLSELECTED(Dim_Seller[Seller State]), [Total Revenue], , DESC, Dense) RETURN IF(r <= 10, [Total Revenue])
+		formatString: #,0
+		displayFolder: 6 Ranking helpers (Top N)
+		lineageTag: 5e62981c-35f8-4efe-a73f-749f3755faeb
+
+	column Dummy
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: d1874157-c479-4b09-b902-7b5686db101b
+		summarizeBy: none
+		sourceColumn: Dummy
+
+	partition _Measures = m
+		mode: import
+		source = #table(type table [Dummy = Int64.Type], {})
+

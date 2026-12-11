@@ -1,0 +1,120 @@
+table Fact_Sales
+	lineageTag: 5cb4cb49-1d43-4e21-af17-33be1b76924d
+
+	column 'Order Item Key'
+		dataType: string
+		isHidden
+		lineageTag: 86707d42-6032-4ede-9f00-aa9c6abce4e8
+		summarizeBy: none
+		sourceColumn: Order Item Key
+
+	column 'Order ID'
+		dataType: string
+		lineageTag: 01e9576c-142e-4d4c-be38-8120904bd34d
+		summarizeBy: none
+		sourceColumn: Order ID
+
+	column 'Item Seq'
+		dataType: int64
+		formatString: 0
+		lineageTag: 518cbc67-1c79-4e93-b92b-0c62e1597dcf
+		summarizeBy: none
+		sourceColumn: Item Seq
+
+	column 'Customer ID'
+		dataType: string
+		isHidden
+		lineageTag: 4ec93d83-1a33-40e7-b70d-0b53f634d747
+		summarizeBy: none
+		sourceColumn: Customer ID
+
+	column 'Product ID'
+		dataType: string
+		isHidden
+		lineageTag: ded58e34-7d83-40a2-a448-f1b687fa5b82
+		summarizeBy: none
+		sourceColumn: Product ID
+
+	column 'Seller ID'
+		dataType: string
+		isHidden
+		lineageTag: 20ee919f-5c70-41ec-9f4f-168acb0d40fa
+		summarizeBy: none
+		sourceColumn: Seller ID
+
+	column 'Order Status'
+		dataType: string
+		lineageTag: 99923a20-7a5a-4655-817c-0c519e821605
+		summarizeBy: none
+		sourceColumn: Order Status
+
+	column Price
+		dataType: double
+		formatString: #,0.00
+		lineageTag: 5e9d4851-8cf0-446f-a97a-55b6f3c51e1d
+		summarizeBy: sum
+		sourceColumn: Price
+
+	column Freight
+		dataType: double
+		formatString: #,0.00
+		lineageTag: 6e4a8896-4cdd-4826-906e-dd91189b7947
+		summarizeBy: sum
+		sourceColumn: Freight
+
+	column 'Total Value'
+		dataType: double
+		formatString: #,0.00
+		lineageTag: 93919ec5-54a3-4f3b-b705-0147974121c0
+		summarizeBy: sum
+		sourceColumn: Total Value
+
+	column 'Profit Price'
+		dataType: double
+		formatString: #,0.00
+		lineageTag: 8aed549e-c5d8-49ac-a3b8-e25f1d04fa61
+		summarizeBy: sum
+		sourceColumn: Profit Price
+
+	column 'Profit Freight'
+		dataType: double
+		formatString: #,0.00
+		lineageTag: 64c6b4b4-c4db-458f-979d-c849765e6e77
+		summarizeBy: sum
+		sourceColumn: Profit Freight
+
+	column Profit
+		dataType: double
+		formatString: #,0.00
+		lineageTag: fefd52d2-1092-440d-b1e1-0c0a1a6bb561
+		summarizeBy: sum
+		sourceColumn: Profit
+
+	column 'Order Date'
+		dataType: dateTime
+		formatString: dd-mmm-yyyy
+		lineageTag: 84bac9ba-ab39-4fb9-ad0c-77c87a3017e2
+		summarizeBy: none
+		sourceColumn: Order Date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column 'Is Valid Sale'
+		dataType: int64
+		formatString: 0
+		lineageTag: 67e3ef2e-8eb7-44eb-8eb4-46184ff5b4fc
+		summarizeBy: none
+		sourceColumn: Is Valid Sale
+
+	partition Fact_Sales = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(DataFolder & "\fact_sales.csv"), [Delimiter=",", Columns=17, Encoding=65001, QuoteStyle=QuoteStyle.Csv]),
+				    Named = Table.RenameColumns(Source, {{"Column1","Order Item Key"},{"Column2","Order ID"},{"Column3","Item Seq"},{"Column4","Customer ID"},{"Column5","Product ID"},{"Column6","Seller ID"},{"Column7","Date Key"},{"Column8","Order Status"},{"Column9","Price"},{"Column10","Freight"},{"Column11","Total Value"},{"Column12","Profit Rate"},{"Column13","Order Date"},{"Column14","Constant Flag"},{"Column15","Profit Price"},{"Column16","Profit Freight"},{"Column17","Profit"}}),
+				    Typed = Table.TransformColumnTypes(Named, {{"Item Seq", Int64.Type}, {"Price", type number}, {"Freight", type number}, {"Total Value", type number}, {"Profit Price", type number}, {"Profit Freight", type number}, {"Profit", type number}, {"Order Date", type date}}, "en-US"),
+				    AddValid = Table.AddColumn(Typed, "Is Valid Sale", each if [Order Status] = "canceled" or [Order Status] = "unavailable" then 0 else 1, Int64.Type),
+				    Final = Table.SelectColumns(AddValid, {"Order Item Key","Order ID","Item Seq","Customer ID","Product ID","Seller ID","Order Status","Price","Freight","Total Value","Profit Price","Profit Freight","Profit","Order Date","Is Valid Sale"})
+				in
+				    Final
+

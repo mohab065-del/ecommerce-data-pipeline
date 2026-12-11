@@ -1,8 +1,8 @@
 # Olist E-Commerce Data Pipeline
 
-An end-to-end analytics project built around the Brazilian Olist e-commerce dataset. It combines source CSVs with BRL/USD exchange rates, loads and transforms the data in SQL Server, builds a dbt star schema, and presents the resulting metrics in a Streamlit dashboard. An Airflow DAG orchestrates the pipeline.
+An end-to-end analytics project built around the Brazilian Olist e-commerce dataset. It combines source CSVs with BRL/USD exchange rates, loads and transforms the data in SQL Server, builds a dbt star schema, and presents sales analytics in a Power BI Desktop report. An Airflow DAG orchestrates the pipeline.
 
-[Open the Streamlit dashboard](https://ecommerce-data-pipeline-ib4n82q33qn7k8wtr3etan.streamlit.app/)
+[Open the Power BI project](dashboard/Ecommerce_Sales_Analytics.pbip)
 
 ## What the project does
 
@@ -10,7 +10,7 @@ An end-to-end analytics project built around the Brazilian Olist e-commerce data
 - Cleans source data and loads it into SQL Server.
 - Uses dbt to create staging models, dimensional marts, reporting views, and data quality tests.
 - Orchestrates extraction, loading, dbt builds, and tests with Apache Airflow.
-- Provides a Streamlit dashboard that can use saved CSV snapshots or query SQL Server directly.
+- Provides a Power BI dashboard with executive, product, customer, and seller analytics.
 
 ## Architecture
 
@@ -23,7 +23,7 @@ Frankfurter rates ───────┘                            │
                                                      │
                               ┌──────────────────────┴────────────────────┐
                               ▼                                           ▼
-                    Streamlit dashboard                          Airflow DAG
+                     Power BI report                             Airflow DAG
 ```
 
 ## Data model
@@ -46,9 +46,11 @@ airflow/
     src/                        Extraction and SQL Server loading code
     run_pipeline.py             End-to-end local pipeline runner
 dashboard/
-  app.py                        Streamlit dashboard
-  export_data.py                Refreshes dashboard snapshots from SQL Server
-  snapshots/                    Saved report and quality CSVs
+  Ecommerce_Sales_Analytics.pbip Power BI project entry point
+  data/                          CSV files used by the report
+  Ecommerce_Sales_Analytics.Report/
+  Ecommerce_Sales_Analytics.SemanticModel/
+dashboard_streamlit_backup/      Previous Streamlit dashboard (archived)
 docs/                           Data model documentation
 ```
 
@@ -106,20 +108,15 @@ The runner loads `.env`, then runs `dbt deps`, builds staging and marts, runs te
 
 ## Dashboard
 
-Install dashboard dependencies and start Streamlit from the repository root:
+Open the Power BI dashboard:
 
 ```powershell
-python -m pip install -r dashboard\requirements.txt
-streamlit run dashboard\app.py
+dashboard\1_Set_Data_Path.bat
 ```
 
-The dashboard uses the checked-in snapshots by default. For live SQL queries or snapshot exports, also install the pipeline dependencies from `requirements.txt` and configure the database connection. Refresh snapshots from the repository root after building the reporting models:
+Then open `dashboard\Ecommerce_Sales_Analytics.pbip` in Power BI Desktop and click **Refresh**. The report's CSV files are in `dashboard\data`. The previous Streamlit dashboard is preserved in `dashboard_streamlit_backup`.
 
-```powershell
-python -m dashboard.export_data
-```
-
-Review generated CSV changes before committing; snapshots are data outputs, not proof of a current live pipeline run.
+Power BI Desktop is required to view and refresh the report.
 
 ## Airflow
 

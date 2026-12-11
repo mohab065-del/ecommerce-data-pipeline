@@ -1,0 +1,156 @@
+table Dim_Date
+	lineageTag: cc02bddd-4d09-44bf-8448-e1116068d4bb
+	dataCategory: Time
+
+	column 'Date Key'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: eb11ddb4-47d9-4344-a73d-87ab497707e9
+		summarizeBy: none
+		sourceColumn: Date Key
+
+	column Date
+		dataType: dateTime
+		isKey
+		formatString: dd-mmm-yyyy
+		lineageTag: a6472d7d-9017-4df9-a46d-b94fc1bfa029
+		summarizeBy: none
+		sourceColumn: Date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Year
+		dataType: int64
+		formatString: 0
+		lineageTag: b031af43-d434-44d3-825a-b1a54032c154
+		summarizeBy: none
+		sourceColumn: Year
+
+	column 'Quarter Number'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: feedb85a-6c68-4f92-a797-d20dc378b7ca
+		summarizeBy: none
+		sourceColumn: Quarter Number
+
+	column 'Month Number'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: e602b16e-c731-467c-86cd-c2612b3cb7ae
+		summarizeBy: none
+		sourceColumn: Month Number
+
+	column 'Month Name'
+		dataType: string
+		lineageTag: de097f4f-5d02-4548-85b4-1d15cc012097
+		summarizeBy: none
+		sourceColumn: Month Name
+		sortByColumn: 'Month Number'
+
+	column Day
+		dataType: int64
+		formatString: 0
+		lineageTag: a5e22d7c-a209-4580-b998-51c963de7d8c
+		summarizeBy: none
+		sourceColumn: Day
+
+	column 'Day of Week Number'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 1f87f90f-4fd6-4baa-bc63-e68f8791b58a
+		summarizeBy: none
+		sourceColumn: Day of Week Number
+
+	column 'Day Name'
+		dataType: string
+		lineageTag: eff893b1-7d73-4b69-a823-39490d763516
+		summarizeBy: none
+		sourceColumn: Day Name
+		sortByColumn: 'Day of Week Number'
+
+	column 'Week of Year'
+		dataType: int64
+		formatString: 0
+		lineageTag: 557efdb1-548c-42c5-a7c3-aa24f0860555
+		summarizeBy: none
+		sourceColumn: Week of Year
+
+	column 'Is Weekend'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 84b27402-fc48-4cbb-a94c-ad0fea27393e
+		summarizeBy: none
+		sourceColumn: Is Weekend
+
+	column Quarter
+		dataType: string
+		lineageTag: f785439a-6076-4dc7-92a9-3520e590ab36
+		summarizeBy: none
+		sourceColumn: Quarter
+		sortByColumn: 'Quarter Number'
+
+	column 'Month Short'
+		dataType: string
+		lineageTag: b1d7faf6-cfec-4083-bbc0-432adf2338ab
+		summarizeBy: none
+		sourceColumn: Month Short
+		sortByColumn: 'Month Number'
+
+	column 'Year Month'
+		dataType: string
+		lineageTag: 16d379f0-e494-43b2-9b7e-3a251f388e23
+		summarizeBy: none
+		sourceColumn: Year Month
+
+	column 'Year Quarter'
+		dataType: string
+		lineageTag: e0878c45-d240-4605-b597-730faef51509
+		summarizeBy: none
+		sourceColumn: Year Quarter
+
+	column 'Day Type'
+		dataType: string
+		lineageTag: 79757520-e697-43bb-9cd6-40b38edc40ee
+		summarizeBy: none
+		sourceColumn: Day Type
+
+	hierarchy 'Date Hierarchy'
+		lineageTag: ac0be655-0116-4e6c-bc60-e7356b062b5a
+
+		level Year
+			lineageTag: dc8d0656-a8a9-4b48-8bc9-4913a01eb5b8
+			column: Year
+
+		level Quarter
+			lineageTag: 3d1b0bd4-d00d-4fa0-8743-fbdb92d3c416
+			column: Quarter
+
+		level Month
+			lineageTag: c56bc0f9-1101-40ee-8ea8-b796019e22c4
+			column: 'Month Name'
+
+		level Day
+			lineageTag: 4696dd94-ae7b-47ef-91ce-c4e13c3094d5
+			column: Day
+
+	partition Dim_Date = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(DataFolder & "\date.csv"), [Delimiter=",", Columns=11, Encoding=65001, QuoteStyle=QuoteStyle.Csv]),
+				    Named = Table.RenameColumns(Source, {{"Column1","Date Key"},{"Column2","Date"},{"Column3","Year"},{"Column4","Quarter Number"},{"Column5","Month Number"},{"Column6","Month Name"},{"Column7","Day"},{"Column8","Day of Week Number"},{"Column9","Day Name"},{"Column10","Week of Year"},{"Column11","Is Weekend"}}),
+				    Typed = Table.TransformColumnTypes(Named, {{"Date Key", Int64.Type}, {"Date", type date}, {"Year", Int64.Type}, {"Quarter Number", Int64.Type}, {"Month Number", Int64.Type}, {"Day", Int64.Type}, {"Day of Week Number", Int64.Type}, {"Week of Year", Int64.Type}, {"Is Weekend", Int64.Type}}, "en-US"),
+				    AddQuarter = Table.AddColumn(Typed, "Quarter", each "Q" & Text.From([Quarter Number]), type text),
+				    AddMonthShort = Table.AddColumn(AddQuarter, "Month Short", each Text.Start([Month Name], 3), type text),
+				    AddYearMonth = Table.AddColumn(AddMonthShort, "Year Month", each Text.From([Year]) & "-" & Text.PadStart(Text.From([Month Number]), 2, "0"), type text),
+				    AddYearQuarter = Table.AddColumn(AddYearMonth, "Year Quarter", each Text.From([Year]) & "-Q" & Text.From([Quarter Number]), type text),
+				    AddDayType = Table.AddColumn(AddYearQuarter, "Day Type", each if [Is Weekend] = 1 then "Weekend" else "Weekday", type text),
+				    Final = Table.SelectColumns(AddDayType, {"Date Key","Date","Year","Quarter Number","Month Number","Month Name","Day","Day of Week Number","Day Name","Week of Year","Is Weekend","Quarter","Month Short","Year Month","Year Quarter","Day Type"})
+				in
+				    Final
+

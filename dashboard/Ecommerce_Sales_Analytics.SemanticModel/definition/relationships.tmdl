@@ -1,0 +1,26 @@
+relationship Fact_Sales_Date
+	fromColumn: Fact_Sales.'Order Date'
+	toColumn: Dim_Date.Date
+
+relationship Fact_Sales_Customer
+	fromColumn: Fact_Sales.'Customer ID'
+	toColumn: Dim_Customer.'Customer ID'
+
+relationship Fact_Sales_Product
+	fromColumn: Fact_Sales.'Product ID'
+	toColumn: Dim_Product.'Product ID'
+
+relationship Fact_Sales_Seller
+	fromColumn: Fact_Sales.'Seller ID'
+	toColumn: Dim_Seller.'Seller ID'
+
+relationship Customer_FirstOrder_Date
+	isActive: false
+	fromColumn: Dim_Customer.'First Order Date'
+	toColumn: Dim_Date.Date
+
+relationship d1783887-0619-4195-83b7-e552b3e0bb60
+	joinOnDateBehavior: datePartOnly
+	fromColumn: Dim_Customer.'Last Order Date'
+	toColumn: LocalDateTable_d29c3a79-38d1-4bc1-a505-bb4d957388a0.Date
+

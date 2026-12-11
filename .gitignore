@@ -47,8 +47,14 @@ data/processed/
 Thumbs.db
 
 data/
+!dashboard/data/
+dashboard/data/*
+!dashboard/data/*.csv
 **/dbt_project/target/
 **/dbt_project/dbt_packages/
 **/dbt_project/logs/
 **/dbt_project/.user.yml
 airflow/docker-compose.override.yml
+
+# Power BI Desktop local state
+**/.pbi/
