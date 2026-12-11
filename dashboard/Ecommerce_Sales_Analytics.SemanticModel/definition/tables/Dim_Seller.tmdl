@@ -1,0 +1,70 @@
+table Dim_Seller
+	lineageTag: aa4cc458-f0a9-4547-9b8a-746ab67c9f94
+
+	column 'Seller ID'
+		dataType: string
+		lineageTag: c36933b5-0bac-4aa8-a61f-5ca795c774bb
+		summarizeBy: none
+		sourceColumn: Seller ID
+
+	column 'Seller Label'
+		dataType: string
+		lineageTag: 953ca602-2e78-454a-9255-5416a510c8c3
+		summarizeBy: none
+		sourceColumn: Seller Label
+
+	column 'Zip Prefix'
+		dataType: string
+		lineageTag: 82b9993e-fb40-4ff1-8ccd-7c343a2cb0ca
+		dataCategory: PostalCode
+		summarizeBy: none
+		sourceColumn: Zip Prefix
+
+	column 'Seller City'
+		dataType: string
+		lineageTag: 6cabf4e9-3484-4f6c-825a-4373ac215305
+		dataCategory: City
+		summarizeBy: none
+		sourceColumn: Seller City
+
+	column 'Seller State'
+		dataType: string
+		lineageTag: f6e1f706-e0cf-4b6a-8a0a-027f132335bc
+		dataCategory: StateOrProvince
+		summarizeBy: none
+		sourceColumn: Seller State
+
+	column 'Seller Region'
+		dataType: string
+		lineageTag: 4ef5b18f-fc38-4049-be2a-6da657c5aec1
+		summarizeBy: none
+		sourceColumn: Seller Region
+
+	hierarchy 'Seller Geography'
+		lineageTag: 1b1b277b-ff2d-4843-a065-570789309089
+
+		level Region
+			lineageTag: d692136d-4ea6-4c28-a532-e425a82ce6d9
+			column: 'Seller Region'
+
+		level State
+			lineageTag: 08c9e75e-af3e-4920-b18e-72dd27b2f204
+			column: 'Seller State'
+
+		level City
+			lineageTag: 5252146f-0b7b-4378-9d3c-991e5f9c86c5
+			column: 'Seller City'
+
+	partition Dim_Seller = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(DataFolder & "\seller.csv"), [Delimiter=",", Columns=4, Encoding=65001, QuoteStyle=QuoteStyle.Csv]),
+				    Named = Table.RenameColumns(Source, {{"Column1","Seller ID"},{"Column2","Zip Prefix"},{"Column3","Seller City"},{"Column4","Seller State"}}),
+				    Cleaned = Table.TransformColumns(Named, {{"Zip Prefix", each Text.PadStart(_, 5, "0"), type text}, {"Seller City", each Text.Proper(Text.Trim(Text.BeforeDelimiter(Text.BeforeDelimiter(Text.BeforeDelimiter(_, ","), "/"), "\"))), type text}, {"Seller State", each Text.Upper(_), type text}}),
+				    AddLabel = Table.AddColumn(Cleaned, "Seller Label", each "Seller " & Text.End([Seller ID], 6), type text),
+				    AddRegion = Table.AddColumn(AddLabel, "Seller Region", each if List.Contains({"AC","AP","AM","PA","RO","RR","TO"}, [Seller State]) then "North" else if List.Contains({"AL","BA","CE","MA","PB","PE","PI","RN","SE"}, [Seller State]) then "Northeast" else if List.Contains({"DF","GO","MT","MS"}, [Seller State]) then "Central-West" else if List.Contains({"ES","MG","RJ","SP"}, [Seller State]) then "Southeast" else if List.Contains({"PR","RS","SC"}, [Seller State]) then "South" else "Unknown", type text),
+				    Final = Table.SelectColumns(AddRegion, {"Seller ID","Seller Label","Zip Prefix","Seller City","Seller State","Seller Region"})
+				in
+				    Final
+

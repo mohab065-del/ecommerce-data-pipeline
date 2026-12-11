@@ -1,0 +1,88 @@
+table Dim_Product
+	lineageTag: ce277c19-197e-4fae-856d-c4145592d0cb
+
+	column 'Product ID'
+		dataType: string
+		lineageTag: 27a17b7a-5fd8-4fde-a2b7-8cc71b746578
+		summarizeBy: none
+		sourceColumn: Product ID
+
+	column 'Category PT'
+		dataType: string
+		isHidden
+		lineageTag: 200f3941-7f5b-4fee-85e8-c271d361d3f9
+		summarizeBy: none
+		sourceColumn: Category PT
+
+	column Category
+		dataType: string
+		lineageTag: bce73330-af7c-4ad5-915b-90f5e8dfddeb
+		summarizeBy: none
+		sourceColumn: Category
+
+	column 'Weight g'
+		dataType: double
+		formatString: #,0
+		lineageTag: d35833cc-00d7-4ef6-a63f-4e4775b3f473
+		summarizeBy: none
+		sourceColumn: Weight g
+
+	column 'Length cm'
+		dataType: double
+		formatString: #,0
+		lineageTag: 0be99475-c493-4bff-b824-e8a2d546ae87
+		summarizeBy: none
+		sourceColumn: Length cm
+
+	column 'Height cm'
+		dataType: double
+		formatString: #,0
+		lineageTag: 689be69a-d6dd-46af-a4af-1b8fbdf6ad77
+		summarizeBy: none
+		sourceColumn: Height cm
+
+	column 'Width cm'
+		dataType: double
+		formatString: #,0
+		lineageTag: 00f08fcb-4f4f-475a-b113-bf5723489bd1
+		summarizeBy: none
+		sourceColumn: Width cm
+
+	column 'Volume cm3'
+		dataType: double
+		formatString: #,0
+		lineageTag: a32cda2e-32d0-466c-b9fc-e4909afb793c
+		summarizeBy: none
+		sourceColumn: Volume cm3
+
+	column 'Weight Band'
+		dataType: string
+		lineageTag: bec6e0f6-f661-4d3d-9bb4-00864c76ea41
+		summarizeBy: none
+		sourceColumn: Weight Band
+		sortByColumn: 'Weight Band Sort'
+
+	column 'Weight Band Sort'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 585d37b4-be0f-4e9f-96a0-d44d3e7adcc5
+		summarizeBy: none
+		sourceColumn: Weight Band Sort
+
+	partition Dim_Product = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(DataFolder & "\product.csv"), [Delimiter=",", Columns=7, Encoding=65001, QuoteStyle=QuoteStyle.Csv]),
+				    Named = Table.RenameColumns(Source, {{"Column1","Product ID"},{"Column2","Category PT"},{"Column3","Category EN"},{"Column4","Weight g"},{"Column5","Length cm"},{"Column6","Height cm"},{"Column7","Width cm"}}),
+				    Blanks = Table.ReplaceValue(Named, "", null, Replacer.ReplaceValue, {"Weight g", "Length cm", "Height cm", "Width cm"}),
+				    Typed = Table.TransformColumnTypes(Blanks, {{"Weight g", type number}, {"Length cm", type number}, {"Height cm", type number}, {"Width cm", type number}}, "en-US"),
+				    AddCategory = Table.AddColumn(Typed, "Category", each Text.Proper(Text.Replace([Category EN], "_", " ")), type text),
+				    AddVolume = Table.AddColumn(AddCategory, "Volume cm3", each if [Length cm] = null or [Height cm] = null or [Width cm] = null then null else [Length cm] * [Height cm] * [Width cm], type number),
+				    AddBand = Table.AddColumn(AddVolume, "Weight Band", each if [Weight g] = null then "Unknown" else if [Weight g] < 500 then "Light (under 0.5 kg)" else if [Weight g] < 2000 then "Medium (0.5-2 kg)" else if [Weight g] < 10000 then "Heavy (2-10 kg)" else "Very heavy (10+ kg)", type text),
+				    AddBandSort = Table.AddColumn(AddBand, "Weight Band Sort", each if [Weight g] = null then 5 else if [Weight g] < 500 then 1 else if [Weight g] < 2000 then 2 else if [Weight g] < 10000 then 3 else 4, Int64.Type),
+				    Final = Table.SelectColumns(AddBandSort, {"Product ID","Category PT","Category","Weight g","Length cm","Height cm","Width cm","Volume cm3","Weight Band","Weight Band Sort"})
+				in
+				    Final
+
