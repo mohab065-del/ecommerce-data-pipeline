@@ -48,36 +48,42 @@ with DAG(
         poke_interval=60,
         timeout=30 * 60,
         retries=0,
+        trigger_rule="all_success",
     )
     extract_clean_load = BashOperator(
         task_id="extract_clean_load",
         bash_command=f"cd {INCLUDE_DIR} && {VENV_BIN}/python -m src.loading.clean_and_load",
         env=DB_ENV,
         append_env=True,
+        trigger_rule="all_success",
     )
     dbt_deps = BashOperator(
         task_id="dbt_deps",
         bash_command=f"{DBT} deps {DBT_FLAGS}",
         env=DB_ENV,
         append_env=True,
+        trigger_rule="all_success",
     )
     dbt_run = BashOperator(
         task_id="dbt_run",
         bash_command=f"{DBT} run --select staging marts {DBT_FLAGS}",
         env=DB_ENV,
         append_env=True,
+        trigger_rule="all_success",
     )
     dbt_test = BashOperator(
         task_id="dbt_test",
         bash_command=f"{DBT} test {DBT_FLAGS}",
         env=DB_ENV,
         append_env=True,
+        trigger_rule="all_success",
     )
     dbt_run_reports = BashOperator(
         task_id="dbt_run_reports",
         bash_command=f"{DBT} run --select reports {DBT_FLAGS}",
         env=DB_ENV,
         append_env=True,
+        trigger_rule="all_success",
     )
     notify_success = PythonOperator(
         task_id="email_success",
