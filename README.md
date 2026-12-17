@@ -14,6 +14,8 @@ An end-to-end analytics project built around the Brazilian Olist e-commerce data
 
 ## Architecture
 
+![E-commerce analytics pipeline infographic](docs/images/ecommerce-analytics-pipeline.png)
+
 ```text
 Olist CSV files ─────────┐
                          ├─> Extract and load ─> SQL Server (dbo)
